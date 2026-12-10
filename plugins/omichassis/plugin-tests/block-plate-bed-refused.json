@@ -7,6 +7,7 @@
     "holes_b": 31
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "makes it 49 × 309 mm, more than the bed takes, 250 mm a side"
   }
 }

@@ -6,6 +6,7 @@
     "inside": 3
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 3 mm: the walls would stand over the base's 5 mm holes; 5.84 mm or more"
   }
 }

@@ -1,6 +1,6 @@
 {
   "entry": "knuckle",
-  "description": "A knuckle on a printed kingpin in its C-hub",
+  "description": "A knuckle on a printed kingpin in its C-hub, held by a printed C-clip",
   "params": {
     "pivot": "kingpin"
   },
@@ -11,20 +11,21 @@
           "Knuckle left",
           "C-hub left",
           "Kingpin 3 x 34.8",
+          "Pin clip 3",
           "Stub axle 5 x 21",
           "Ball stud 6"
         ]
       }
     },
     "model": {
-      "body_count": 5,
+      "body_count": 6,
       "total": {
-        "volume_mm3": 8285.058
+        "volume_mm3": 8515.926
       },
       "bodies": [
         {
           "name": "Knuckle left",
-          "volume_mm3": 4455.373,
+          "volume_mm3": 4454.692,
           "bbox": {
             "min": [
               -17.5946,
@@ -40,7 +41,7 @@
         },
         {
           "name": "C-hub left",
-          "volume_mm3": 3092.52,
+          "volume_mm3": 3310.839,
           "bbox": {
             "min": [
               -7.8341,
@@ -48,7 +49,7 @@
               18.4894
             ],
             "max": [
-              10.35,
+              11.8272,
               4.3785,
               66.4762
             ]
@@ -56,7 +57,7 @@
         },
         {
           "name": "Kingpin 3 x 34.8",
-          "volume_mm3": 237.8222,
+          "volume_mm3": 244.1169,
           "bbox": {
             "min": [
               -5.5009,
@@ -67,6 +68,22 @@
               4.7592,
               2.5,
               60.1683
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 6.934299,
+          "bbox": {
+            "min": [
+              0.6205,
+              -2.2,
+              25.327
+            ],
+            "max": [
+              5.1273,
+              1.2971,
+              27.0759
             ]
           }
         },

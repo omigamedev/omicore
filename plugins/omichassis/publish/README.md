@@ -104,9 +104,23 @@ them stay the print-in-place gap clear of the ears through the whole swing.
 
 ### Pivots, pins and bushings
 
-**Hinge pin**: printed (lying on a flat, with a head, held by a piece of filament through its far
-end: 3 mm at 1/10, at least 2.5), a bought steel pin held by E-clips, or an M3 or M4 screw with a
-nylon-insert nut. **Arm turns in**: its own bore, a sliding fit on the pin, or a bought flanged
+**Hinge pin**: printed (lying on a flat, with a head: 3 mm at 1/10, at least 2.5), a bought steel
+pin held by E-clips, or an M3 or M4 screw with a nylon-insert nut. A printed pin is held by a
+piece of 1.75 mm filament through a hole across its far end, 3 mm past the ear, where that hole
+leaves two printed lines either side (a pin of 5.4 mm and more on a 0.4 mm nozzle), else by a 1 mm
+wire or an R-clip through a 1.3 mm hole (4.5 mm and more). A thinner pin, as the scale's is at
+every scale, has a groove 0.3 mm deep round that end instead (a 2.4 mm core in a 3 mm pin, round
+above its flat and coming down to the bed at 45°, 1.29 mm wide there, two printed lines or more)
+and a **printed C-clip** beside it: a flat ring 1 mm thick, 0.7 mm past the pin, its mouth up to
+0.4 mm narrower than the core and opening out along its radii, so it opens over the core once, in
+its plane along its layers, and holds there. Each half of the ring bends as a curved beam as the
+mouth opens; the mouth is made only as much narrower as keeps the strain at the ring's back within
+what the material takes once (a snap fit's repeated design strain over 0.6: 1.7 % PLA, 2.7 %
+PETG, 2.5 % ASA), 0.05 mm at a time: on a 3 mm pin 0.15 mm in PLA, 0.3 in PETG, 0.25 in ASA (2.5
+mm: 0.1, 0.2, 0.15; 4 mm: 0.3, 0.4, 0.4). The reply's layer-lines line for the clip gives its
+strain against that limit. Where even the core would print narrower than two lines (under 2.4 mm on a 0.4 mm
+nozzle), only the pin's fit holds it, and the reply warns of it and names the steel pin. Each
+pushes out to take the arm off, the clip off first; a printed kingpin is held the same way. **Arm turns in**: its own bore, a sliding fit on the pin, or a bought flanged
 bearing at each end of each bore (a press fit). The mount's ears hold the pin snug.
 
 ### Shock holes and ball seats
@@ -145,13 +159,36 @@ the ear is (see the limits below).
 
 | Knuckle | Pivots |
 |---|---|
-| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. The C-hub's top jaw stands across its layers, so a wing on its side away from the steering arm is sized to match the plain jaw printed along its layers, standing on a foot that widens the spine under it and runs along the kingpin from the jaw at least as far as the wing reaches out, so that it is a ledge and not a tongue (7.2 mm out at 1/10 in PLA, on a foot 7.2 mm long). It stays the print gap clear of the arm's ball, its stud, the tie rod's cup, the tie rod and the wheel through the whole lock, the wheel as OmiWheels makes it at its offset: with the tie rod behind, the tire's inner side swings in over the wing towards the lock, so in PETG and ASA it stops at 8.3 mm (0.81 and 0.56 times the plain jaw). Nor does it reach further than its foot can run, to past the camber stud's seat: 11.9 mm in ASA with the tie rod in front (0.68). The bottom jaw has no room for one beside the clevis, and the jaws' sides beside the kingpin's hole take a pull towards the wheel across their layers: the reply says both are weak |
+| **Steering knuckle** (default) | **Ball studs** top and bottom, in the arms' cups: a true double wishbone, the steering axis through the balls. Or a **kingpin in a C-hub**: the knuckle turns on a pin through the C-hub, which carries the caster and goes on the lower arm's clevis and a camber link. With the tie rod behind, the arm's ball, its stud and the tie rod's cup swing in towards the C-hub as the knuckle steers, so the C-hub is **relieved** on the arm's side, from its bed up the top jaw, as far as keeps them the print gap clear through the lock, with the margin its points half a millimetre apart and its poses a degree apart leave, leaning no more than 45° and keeping three printed lines beside the kingpin's hole and round the camber stud's seat in the spine (from 1/16 down, where the arm's parts pass over the seat, the seat is moved across away from the arm as far as leaves them; where the spine is too narrow for three either side, to the middle of what the relief leaves, two lines or more either side: 1.68 mm on the default, which the reply gives as `camber_stud_seat_moved_mm`; where not even two would be left, the lock is limited, below), and its top jaw's leg is set over on the other side by as much, as far as that stays clear. The top jaw stands across its layers, so a wing on its side away from the steering arm is sized to match the plain jaw printed along its layers, standing on a foot that widens the spine under it and runs along the kingpin from the jaw at least as far as the wing reaches out, so that it is a ledge and not a tongue. It stays the print gap clear of the arm's ball, its stud, the tie rod's cup, the tie rod and the wheel through the whole lock, the wheel as OmiWheels makes it at its offset; the tire's inner side swings in over the wing towards the lock, and the relief bites the jaw's leg low down where the wing is already as far out as that leaves room for. So the leg is also thickened along the kingpin on its outer face, as far as stays clear and up to three printed lines under the kingpin's hole, and the spine is roofed between the jaws into the room the knuckle's flat inboard face leaves at the lock (2.5 mm at 1/10), so that the spine under the top jaw carries the jaw's bending (1.11 times the plain jaw at 1/10, which the reply rates). At 1/10 the top jaw carries 1.00 times the plain jaw in PLA, 1.04 in PETG, 0.78 in ASA. Where the relief for the lock asked would bite the top jaw and leave it less than half the plain jaw's, or come within two lines of the camber stud's seat, the knuckle is **planned again at a smaller whole lock** whose own relief does neither and whose arm's parts are clear (an arm from the scale lengthened for that lock). It is searched within a bound on the work: down a ladder five degrees a step from the lock asked to the first rung that keeps them, then up a degree at a time while the bound lasts. The reply says "lock limited to N° of the M° asked" and why; where the bound stopped it climbing, that a degree or two more may be possible, and where it stopped it going down (taking the ladder's bottom rung, 5° or less), that more may be: ask for it to try. The lock it gives is clear as built, asking for it gives exactly it, it is never held straight where a rung of the ladder steers, and over the tests' grid it is never more than 5° under the best lock found by asking each whole degree. At 1/10 with a 45° lock on 10° of caster, 41° in ASA (PLA and PETG turn the whole 45°); on 25° of caster 36° in PLA and PETG, 31° in ASA; on 30° of caster 27° for a lock asked from 30° to 40°, 26° for 45°. With the tie rod in front nothing is relieved; in ASA the wing reaches no further than its foot can run, to past the camber stud's seat, and the leg's thickening makes up the rest (1.11 at 1/10). In TPU, whose layers bond about as well as its lines, there is no wing, but the set-over and the thickening make up the relief's bite as far as they stay clear, as in the others (0.58 of the plain jaw's section at 1/10, which the reply calls weak: a section short of its load is short in TPU too). The bottom jaw has no room for one beside the clevis, and the jaws' sides beside the kingpin's hole take a pull towards the wheel across their layers: the reply says both are weak |
 | **Rear hub carrier** | Ball studs, or a **hinge pin** through its foot (the lower arm's clevis) and a camber stud at the top. It does not steer; its arm takes a toe link |
 
 A knuckle prints **flat on its inboard face**, the axle near upright: its studs' seats and its
 kingpin lie flat, as round pilots and teardrops, and its steering arm stands on the bed under a
 sloping top. The **steering arm** (15 mm at 1/10) points back and in with the tie rod behind the
-axle, or forward and out in front of it, at the angle the steering solves for. **Side**: a right
+axle, or forward and out in front of it, at the angle the steering solves for. An arm from the
+scale is the scale's (9.5 mm at 1/16, 5.5 at 1/28), as the rack's from the scale, so that a
+knuckle and the rack steering from the scale go together at every scale, and the bellcranks' down
+to 1/12 (160 mm of kingpins at 1/10), reaching the whole 30° lock. From 1/16 down the bellcranks'
+arms are longer (12 mm on a standard servo, below): their reply says so, and the knuckles must be
+given the same **arm**. On a kingpin, the C-hub's relief keeps the arm's parts clear of it down to
+1/12. From 1/16 down the arm's ball, the tie rod's cup and the tie rod (which do not shrink with
+the scale) meet the C-hub even straight on with the scale's arm, so a kingpin knuckle's arm from the
+scale is lengthened to 10.5 mm (10 at 1/16 with the tie rod in front): it then no longer matches the
+rack's (the scale's, 9.5 mm at 1/16 down to 5.5 at 1/28, as a ball-stud knuckle's), and both replies
+say so with the number. Give the rack the knuckle's **arm**, or use ball-stud knuckles. With more caster or lock than that relief clears, the
+arm is made as long as keeps them clear, and no longer than keeps its ball and the tie rod's cup
+the print gap clear of the wheel's rim (at 1/10: 17.5 mm with a 45° lock on 15° of caster, 19.5 on
+20°, 20.5 with a 40° lock on 25°): the reply says so, and the steering's **arm** must be set the
+same. A length is kept only where its relief also leaves the top jaw half the plain jaw's and the
+camber stud's seat its wall; where none up to twice the scale's (or 25 mm) does, the lock is
+limited, as above. An arm you give is kept: where its parts are not clear, the reply warns how far
+in they come and how far the knuckle turns clear, and its joint turns no further. From 1/16 down the knuckle's
+parts do not shrink with OmiWheels' wheel, and the default arm's tie-rod cup comes 1 mm or more
+into its rim's barrel through the lock: the knuckle's and the steering's replies warn of it, so
+check the wheel you fit. At 1/24 and 1/28 a kingpin knuckle's C-hub's jaws, which do not shrink
+with the wheel either, come into the rim's edge beside the kingpin as it steers (1.17 mm and
+2.28 mm with the tie rod behind, 0.1 and 0.26 in front): the reply warns of it with the number.
+**Side**: a right
 knuckle is the left one mirrored. A front knuckle steers on a revolute joint about its steering
 axis, as far as its **lock** each way.
 
@@ -310,7 +347,9 @@ millimetre (or a tenth of the wire) between every coil at full stroke, and the t
 does it: 4 coils of 5.7 mm at 1/10, 0.54 N/mm. Where no spring that fits can, it is the stiffest
 that fits, and the reply warns if that is too soft. Without a ratio there is no corner to carry:
 6 coils of a 4 mm wire at 1/10. **Print it** on its own, or **in place** round the body in the
-same print, the print-in-place gap between them.
+same print, the print-in-place gap between them. The reply rates the wire's shear at full stroke
+(the preload and the stroke, raised by Wahl's factor for the coil's curve) against the 20 N/mm²
+allowed a printed part twisted in its layers, and calls the spring short past it.
 
 A **bought spring** is given by its wire, outside diameter, free length and **rate** (from its
 maker: 1 lb/in is 0.175 N/mm); its inside must clear the body's thread, and on a pipe the lower cap's screw heads. The **preload** (10 % of
@@ -357,18 +396,21 @@ error, and the turning radius at full lock.
 
 ### The servo saver
 
-The saver is one printed part: a hub on the servo's output and a ring, joined by thin skewed spokes
-that bend when a wheel is hit and spare the servo's gears. It holds the servo's output by a
+The saver is one printed part: a hub on the servo's output and a ring, joined by thin skewed spokes,
+two lines thick square to their length all along, that bend when a wheel is hit and spare the
+servo's gears. It holds the servo's output by a
 **printed spline** (Futaba 25T, Hitec 24T, JR 23T, 21T micro, 15T feather; **Spline calibration**
 adds to its diameter on top of the hole compensation: print one, try it, and raise it if it is too
 tight) or by the servo's own **bought horn**, screwed to the hub at its holes' radius. It prints
 upside down, its spline opening upward. The reply gives how far the servo turns each way to reach
 the lock; more than 60° is refused (servos turn about 45°). With bellcranks the saver is the right
 one, its arms' ball seats past its spokes: a horn's hub is larger than a spline's, so its arms
-must be longer (17 mm for a horn's holes at 7.5 mm). Steering arms from the scale are that long or
-more (12 mm on a 25T spline, so at 1/13 and smaller they stay 12), and kingpins from the scale as
-far apart as the linkage then needs; arms you give that would put the seats between the spokes are
-refused.
+must be longer (17 mm for a horn's holes at 7.5 mm). The bellcranks' arms from the scale are that
+long or more (12 mm on a 25T spline, so at 1/13 and smaller they stay 12, where the scale's are
+shorter: the reply says so and gives the arm for the knuckles), and kingpins from the scale as far
+apart as the linkage then needs (120 mm from 1/16 down); arms you give that would put the seats
+between the spokes are refused. A rack's arms from the scale are the scale's, as the knuckles',
+and its kingpins the scale's (100 mm at 1/16), or as far apart as its rail needs from 1/22.
 
 ## Blocks on the grid
 
@@ -478,20 +520,44 @@ Across the scales the grids are drawn at (1/8 to 1/28) in PLA, PETG and ASA:
   0.74 PETG, 0.46 ASA), whose screw heads crowd the ear; an upper arm's mount in ASA from 1/16 down
   (0.77 to 0.87), and at 1/18 in PLA (0.99), its flares rounded to whole tenths of a millimetre. A pin turned 15° in a mount 60 mm wide stands its ear past the base, which is not
   counted.
-- **C-hub.** The top jaw is sized in PLA at every scale and in PETG with the tie rod in front, and
-  at 1/24 and 1/28 in PETG. Short where the wheel's tire swings over the wing towards the lock,
-  with the tie rod behind (PETG 0.77 to 0.93, ASA 0.5 to 0.69), where the wing in ASA reaches as
-  far as its foot can run (0.64 to 0.7), at a 45° lock with 30° caster, where the tie rod and the
-  wheel leave it 0.68, and with the steering arm swung 60° back at a 45° lock, where neither side
-  has room for a wing (the material's share). The bottom jaw (the material's share: 0.55 PLA, 0.46
-  PETG, 0.29 ASA) and the jaws' pull towards the wheel (the same) stay weak.
+- **C-hub.** The top jaw is sized with the tie rod in front at every scale in PLA, PETG and ASA.
+  With it behind, the relief that lets the steering's own arm pass bites its leg low down, where
+  the wing and the leg's thickening are already as far out as the wheel's tire or the arm's parts
+  leave room for. The defaults, tie rod behind, against the plain jaw printed along its layers:
+
+  | Scale | Top jaw PLA | PETG | ASA | Spine under it PLA | PETG | ASA |
+  |---|---|---|---|---|---|---|
+  | 1/8 | sized | sized | 0.9 | sized | sized | sized |
+  | 1/10 | sized | sized | 0.78 | sized | sized | sized |
+  | 1/12 | sized | 0.94 | 0.59 | 0.92 | 0.92 | 0.92 |
+  | 1/16 | 0.75 | 0.63 | 0.51 | 0.81 | 0.81 | 0.99 |
+  | 1/18 | 0.73 | 0.63 | 0.52 | 0.85 | 0.85 | sized |
+  | 1/24 | sized | 0.86 | 0.54 | 0.86 | 0.86 | 0.86 |
+  | 1/28 | sized | sized | sized | 0.86 | 0.86 | 0.86 |
+
+  From 1/16 down these are lower than with the bellcranks' 12 mm arm, as the kingpin knuckle's
+  arm is now the scale's lengthened only as far as clears the C-hub (10.5 mm). At a 45° lock the
+  relief would cut deeper; the lock is limited instead where it would leave the jaw under half
+  (1/10 on 10° of caster: 0.74 PLA, 0.6 PETG, and ASA at 41°, 0.56; 1/16: 0.5 to 0.56; 1/28: 0.5,
+  0.64, 0.57). The bottom jaw (the material's share: 0.55 PLA, 0.46 PETG, 0.29 ASA) and the jaws'
+  pull towards the wheel (the same) stay weak. Each of these is accepted in the tests by its run,
+  body, load and the exact number its line gives, so that any change to one shows.
+- **Limited lock.** The lock a kingpin knuckle is limited to is found within a bound on the work
+  (above), so it can be less than the most that keeps the jaw and the seat: the jaw's share is not
+  ordered with the lock (a smaller lock's relief bites less, but the arm the lock takes and the
+  wing it leaves room for change with it), and the bound stops the search. At 1/10 on 30° of caster
+  a 45° lock asked gives 26° though 30° asked gives 27°; with the old exact search, on 25° of caster
+  in ASA, 45° asked gave 30° though 31° asked gave 31° (it now gives 31°). Where every rung near the
+  lock asked fails and costs a whole search of the arm, the bound stops it going down and it takes
+  the ladder's bottom rung: at 1/8 and 1/10 with a 60° arm angle and a 45° lock, 5° (18° to 20°
+  asked directly at 1/8). The reply says so each time: ask for a lock between to try.
 - **Body post.** Sized at 1/10 to 1/16 on the Omi grid; short at 1/18 in ASA (0.63), at 1/24 and
   1/28 (0.63 and 0.73 PLA, 0.52 and 0.61 PETG, 0.33 and 0.38 ASA), and on the toy grid at 1/8
   (0.95, 0.79, 0.50) and 1/10 in ASA (0.97).
 - **Angle bracket.** A standing leg ten holes tall on a lying leg one hole long, four wide: 0.88 to
   0.94 in PETG, 0.55 to 0.59 in ASA.
 - **Shock tower.** Its foot's holes at 1/16 without gussets, as above.
-- **Knuckle.** As before, its wall round the kingpin is under three printed lines at 1/16 and 1/18.
+- **Knuckle.** Its wall round the kingpin is three printed lines or more at every scale.
 
 ## Fits and printing
 
@@ -545,7 +611,8 @@ Picking a knuckle or a tie rod the steering made opens the steering's form.
   by an older OmiChassis builds it as this one does: flared, winged, on its end or gusseted, a
   little larger, its holes and fits where they were. An arm mount made before gets its pads on its
   next edit, so it grows past its base's ends along the pin (44.4 mm long at 1/10 in PETG, where
-  it was 40).
+  it was 40). A printed pin or kingpin thinner than 4.5 mm gets a groove in place of its filament
+  hole, and its printed C-clip, on its next edit, as long as it was.
 - **Scripts** edit a part by running its command with `op`, the record's key that the Edit form
   fills in, and only the inputs that change: `omichassis.arm {"op": "1", "length": 80}`. The rest
   come from the record. An input shown only for some choice needs that choice given with it, as

@@ -27,7 +27,7 @@
     "model": {
       "body_count": 13,
       "total": {
-        "volume_mm3": 17392.62
+        "volume_mm3": 17377.2
       },
       "bodies": [
         {
@@ -64,7 +64,7 @@
         },
         {
           "name": "Shock collar 95",
-          "volume_mm3": 1714.16,
+          "volume_mm3": 1704.267,
           "bbox": {
             "min": [
               -14.3,
@@ -80,7 +80,7 @@
         },
         {
           "name": "Shock piston 95",
-          "volume_mm3": 311.5115,
+          "volume_mm3": 305.9906,
           "bbox": {
             "min": [
               -5.725,

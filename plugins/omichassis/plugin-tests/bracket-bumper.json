@@ -17,7 +17,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 5236.929
-      }
+      },
+      "bodies": [
+        {
+          "name": "Bumper 50",
+          "volume_mm3": 5236.929,
+          "bbox": {
+            "min": [
+              -25.0,
+              -10.0,
+              0.0
+            ],
+            "max": [
+              25.0,
+              10.0,
+              6.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

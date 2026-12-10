@@ -17,7 +17,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 10742.47
-      }
+      },
+      "bodies": [
+        {
+          "name": "Angle bracket 3-3 x 10 (2 wide)",
+          "volume_mm3": 10742.47,
+          "bbox": {
+            "min": [
+              -14.6,
+              -30.0,
+              0.0
+            ],
+            "max": [
+              14.6,
+              4.6,
+              34.6
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

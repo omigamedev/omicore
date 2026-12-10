@@ -16,7 +16,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 1546.398
-      }
+      },
+      "bodies": [
+        {
+          "name": "Tube clamp 8",
+          "volume_mm3": 1546.398,
+          "bbox": {
+            "min": [
+              -10.0,
+              -15.375,
+              0.0
+            ],
+            "max": [
+              10.0,
+              11.7814,
+              10.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

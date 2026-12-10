@@ -16,14 +16,15 @@
         "print_faces": [
           "Lower arm 44",
           "Arm mount 19",
-          "Hinge pin 2.5 x 30.6"
+          "Hinge pin 2.5 x 30.6",
+          "Pin clip 2.5"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 4,
       "total": {
-        "volume_mm3": 4900.03
+        "volume_mm3": 4911.054
       },
       "bodies": [
         {
@@ -60,7 +61,7 @@
         },
         {
           "name": "Hinge pin 2.5 x 30.6",
-          "volume_mm3": 147.7226,
+          "volume_mm3": 152.8109,
           "bbox": {
             "min": [
               -15.4,
@@ -71,6 +72,22 @@
               16.8,
               2.25,
               10.6624
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 2.5",
+          "volume_mm3": 5.93528,
+          "bbox": {
+            "min": [
+              13.95,
+              -1.95,
+              6.4624
+            ],
+            "max": [
+              14.95,
+              1.95,
+              9.5573
             ]
           }
         }

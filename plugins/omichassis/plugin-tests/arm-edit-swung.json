@@ -14,19 +14,21 @@
         "joints": [
           "Lower arm 80 axis",
           "Arm mount 30 mount",
-          "Hinge pin 3 x 41.6 mount"
+          "Hinge pin 3 x 41.6 mount",
+          "Pin clip 3 mount"
         ],
         "print_faces": [
           "Lower arm 80",
           "Arm mount 30",
-          "Hinge pin 3 x 41.6"
+          "Hinge pin 3 x 41.6",
+          "Pin clip 3"
         ]
       }
     },
     "model": {
-      "body_count": 3,
+      "body_count": 4,
       "total": {
-        "volume_mm3": 12904.68
+        "volume_mm3": 12917.91
       },
       "bodies": [
         {
@@ -63,7 +65,7 @@
         },
         {
           "name": "Hinge pin 3 x 41.6",
-          "volume_mm3": 281.3674,
+          "volume_mm3": 287.6621,
           "bbox": {
             "min": [
               -20.9,
@@ -74,6 +76,22 @@
               22.3,
               2.5,
               11.3454
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 3",
+          "volume_mm3": 6.934299,
+          "bbox": {
+            "min": [
+              19.45,
+              -2.2,
+              6.6454
+            ],
+            "max": [
+              20.45,
+              2.2,
+              10.1426
             ]
           }
         }

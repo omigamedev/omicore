@@ -112,7 +112,18 @@ fn build_rack(run: &mut Run, ctx: &Ctx, r: &RackPlan, thread: crate::hardware::S
     let plane = Plane::Custom { origin: [round(-r.groove), 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0] };
     extrude(run, &name, "groove", hand, plane, &groove_section(ctx, r.seat_y), 0.0, r.groove + half + 0.5, Op::Cut, json!({}))?;
     let seat = pilot(thread, pr.hole_comp);
-    extrude(run, &name, "seats", hand, Plane::Across(-0.5), &[circle([-r.half, r.seat_y], seat / 2.0), circle([r.half, r.seat_y], seat / 2.0)], 0.0, r.thickness + 1.0, Op::Cut, json!({}))?;
+    extrude(run, &name, "seats", hand, Plane::Across(-0.5), &[circle([-r.half, r.seat_y], seat / 2.0)], 0.0, r.thickness + 1.0, Op::Cut, json!({}))?;
+    // The left seat stands over the groove, which runs out under it: its hole starts two layers
+    // over the groove's roof, carried by bridge layers, a slot across the roof a layer high and a
+    // square round the hole the next. Its hole through the roof left the roof's bridge with an
+    // edge in the air.
+    let (roof, layer, half_seat) = (RAIL_HEIGHT + pr.gap_z, pr.layer, seat / 2.0);
+    let across = RAIL_FOOT / 2.0 + RAIL_HEIGHT + pr.gap;
+    let (x, y) = (r.half, r.seat_y);
+    let rect = |w: f64, h: f64| polygon(&[[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]]);
+    extrude(run, &name, "seat slot", hand, Plane::Across(round(roof)), &[rect(half_seat, across)], 0.0, layer, Op::Cut, json!({}))?;
+    extrude(run, &name, "seat square", hand, Plane::Across(round(roof + layer)), &[rect(half_seat, half_seat)], 0.0, layer, Op::Cut, json!({}))?;
+    extrude(run, &name, "left seat", hand, Plane::Across(round(roof + 2.0 * layer)), &[circle([x, y], half_seat)], 0.0, r.thickness - roof - 2.0 * layer + 1.0, Op::Cut, json!({}))?;
     // On the bar's underside between the right seat and the groove's closed end, 2 mm off their
     // line towards the bar's back: 1.5 mm and more from the seat's hole, the groove's corner and
     // the back's edge.
@@ -345,7 +356,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx, plan: &Plan) -> Result<
     if joints {
         out["motion_note"] = json!("drive the pinion's joint to steer: the rack slides on its rail, coupled to the pinion, and the tie rods turn both knuckles");
     }
-    let notes = vec![super::steering::solved_note(plan)];
+    let mut notes = vec![super::steering::solved_note(plan)];
+    if let Some(n) = super::steering::kingpin_note(p, ctx, plan) {
+        notes.push(n);
+    }
     note(&mut out, "notes", &notes);
     Ok(out)
 }

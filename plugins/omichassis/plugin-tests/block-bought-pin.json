@@ -10,7 +10,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 175.9292
-      }
+      },
+      "bodies": [
+        {
+          "name": "Friction pin 4.85 x 14 (reference)",
+          "volume_mm3": 175.9292,
+          "bbox": {
+            "min": [
+              0.0,
+              -2.0,
+              -2.0
+            ],
+            "max": [
+              14.0,
+              2.0,
+              2.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

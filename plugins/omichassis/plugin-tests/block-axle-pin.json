@@ -18,7 +18,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 203.4508
-      }
+      },
+      "bodies": [
+        {
+          "name": "Axle-pin 4.85 x 14",
+          "volume_mm3": 203.4508,
+          "bbox": {
+            "min": [
+              -7.0,
+              -2.425,
+              0.0
+            ],
+            "max": [
+              7.0,
+              2.425,
+              4.1225
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

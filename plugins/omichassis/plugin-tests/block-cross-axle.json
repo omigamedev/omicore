@@ -17,7 +17,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 453.326
-      }
+      },
+      "bodies": [
+        {
+          "name": "Cross axle 4.45 x 40",
+          "volume_mm3": 453.326,
+          "bbox": {
+            "min": [
+              0.0,
+              -2.1633,
+              0.0
+            ],
+            "max": [
+              40.0,
+              2.1633,
+              3.7208
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

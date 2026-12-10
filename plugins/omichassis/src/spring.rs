@@ -79,6 +79,25 @@ pub fn round_rate(shear: f64, d: f64, mean: f64, coils: f64) -> f64 {
     rate(shear, PI * d.powi(4) / 32.0, mean, coils)
 }
 
+/// The greatest shear stress (N/mm²) in a printed spring's diamond wire `w` across, wound at mean
+/// radius `mean`, pushed by `force` (N): the torque force · mean twisting a square of side
+/// a = w/√2, τ = T / (0.208 a³) (Roark, a square bar's greatest stress, at the middle of its
+/// sides), raised by Wahl's factor for the coil's curvature and the wire's direct shear,
+/// K = (4C − 1)/(4C − 4) + 0.615/C with C = 2·mean / a. Standing, the wire lies in the layers, so
+/// this stress runs along them: what each stroke asks of their bond.
+pub fn diamond_stress(w: f64, mean: f64, force: f64) -> f64 {
+    let a = w / 2f64.sqrt();
+    let c = 2.0 * mean / a;
+    let wahl = (4.0 * c - 1.0) / (4.0 * c - 4.0) + 0.615 / c;
+    wahl * force * mean / (0.208 * a.powi(3))
+}
+
+/// The angle (radians) a coil's wire climbs from the plane square to its axis: its pitch over
+/// the circle of its mean radius.
+pub fn helix_angle(pitch: f64, mean: f64) -> f64 {
+    (pitch / (2.0 * PI * mean)).atan()
+}
+
 /// A coil spring's lengths along its axis: its wire's height `wire` (a diamond's width, a round
 /// wire's diameter), its active coils and its free length.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -167,6 +186,23 @@ mod tests {
         assert!(diamond_rate(plastic("PLA").shear, 4.0, 22.0, 6.0) > k);
         // A square of the same width is stiffer than a round wire, about 1.43 times.
         assert!(near(rate(1.0, SQUARE * 4f64.powi(4), 20.0, 5.0) / round_rate(1.0, 4.0, 20.0, 5.0), SQUARE * 32.0 / PI, 1e-12));
+    }
+
+    #[test]
+    fn a_printed_spring_s_stress_is_its_twisted_square_wire_s_raised_by_wahl() {
+        // A 4 mm diamond is a square of side 2√2 = 2.828; at 11 mm mean C = 22 / 2.828 = 7.778,
+        // K = 30.11 / 27.11 + 0.0791 = 1.1898. 10 N twist it by 110 N·mm: 110 / (0.208 × 22.63)
+        // = 23.37 MPa, times K 27.80.
+        let a = 2.0 * 2f64.sqrt();
+        let c = 22.0 / a;
+        let k = (4.0 * c - 1.0) / (4.0 * c - 4.0) + 0.615 / c;
+        let tau = diamond_stress(4.0, 11.0, 10.0);
+        assert!(near(tau, k * 110.0 / (0.208 * a.powi(3)), 1e-9) && near(tau, 27.80, 0.01) && near(k, 1.1898, 1e-4), "{tau} {k}");
+        // Twice the force, twice the stress; a wire twice as thick, near an eighth.
+        assert!(near(diamond_stress(4.0, 11.0, 20.0), 2.0 * tau, 1e-9));
+        assert!(diamond_stress(8.0, 11.0, 10.0) < tau / 6.0);
+        // A coil rising its own circumference a turn climbs 45°; flat, none.
+        assert!(near(helix_angle(2.0 * PI * 5.0, 5.0), PI / 4.0, 1e-12) && helix_angle(0.0, 5.0) == 0.0);
     }
 
     #[test]

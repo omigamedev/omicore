@@ -17,7 +17,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 129.3834
-      }
+      },
+      "bodies": [
+        {
+          "name": "Spacer 4.8 x 4",
+          "volume_mm3": 129.3834,
+          "bbox": {
+            "min": [
+              -4.1,
+              -4.1,
+              0.0
+            ],
+            "max": [
+              4.1,
+              4.1,
+              4.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

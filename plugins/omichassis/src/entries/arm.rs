@@ -40,7 +40,7 @@ const OUTERS: [Opt; 2] = [
 ];
 
 const PINS: [Opt; 3] = [
-    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, held by a piece of filament through its far end").image("pictures/pin-printed.png"),
+    opt("printed", "Printed pin").tip("A pin printed lying on a flat, with a head, held by a printed C-clip in a groove at its far end, or by filament or a 1 mm wire through it where it is thick enough").image("pictures/pin-printed.png"),
     opt("steel", "Steel pin").tip("A bought RC hinge pin, held by E-clips: the strongest").image("pictures/pin-steel.png"),
     opt("screw", "Screw").tip("An M3 or M4 socket screw as the pin, with a nylon-insert nut: the printed RC cars' way").image("pictures/pin-screw.png"),
 ];
@@ -206,9 +206,14 @@ impl Pivot {
     }
 
     /// The pin's hardware, `length` long between the ears' outer faces, for the reply.
-    pub fn hardware(&self, length: f64, count: usize, out: &mut Vec<String>) {
+    pub fn hardware(&self, length: f64, count: usize, ctx: &Ctx, out: &mut Vec<String>) {
         match self.pin {
-            Pin::Printed => out.push(format!("{count} × 1.75 mm filament, 6 mm, through the printed pin's end")),
+            Pin::Printed => match PinRetainer::of(self.diameter, ctx) {
+                PinRetainer::Filament(_) => out.push(format!("{count} × 1.75 mm filament, 6 mm, through the printed pin's end")),
+                PinRetainer::Wire(_) => out.push(format!("{count} × 1 mm wire or R-clip through the printed pin's end")),
+                PinRetainer::Clip(_) => out.push(format!("{count} × printed C-clip, snapped into the groove round the printed pin's end against the ear (printed with it)")),
+                PinRetainer::Bare => out.push(format!("{count} × printed pin, held by its fit alone: too thin for a retainer's hole or a clip's groove (see the warnings)")),
+            },
             Pin::Steel => out.push(format!("{count} × steel hinge pin Ø{} × {}, with 2 E-clips each", mm(self.diameter), standard(length + 2.0))),
             Pin::Screw(size) => {
                 let nut = crate::hardware::Nut::Din985.dims(size).map_or(4.0, |n| n.height);
@@ -653,8 +658,262 @@ pub fn mount_face(m: &Mount) -> V3 {
     [round(m.inner() + m.ear / 2.0), 0.0, 0.0]
 }
 
+/// How far a printed pin's end stands past what it goes through for its retainer's hole.
+pub const PIN_STUB: f64 = 3.0;
+
+/// What holds a printed pin in: a piece of filament or a wire through a hole across its far end,
+/// upright through the pin lying on its flat, half [`PIN_STUB`] past what it goes through. Each
+/// hole is made only where it leaves two printed lines either side of it on the bed, where the
+/// pin, cut flat 0.7 of its radius under its axis, is narrowest (0.714 of its radius either side):
+/// 1.75 mm filament's (a 1.95 mm hole and the hole compensation) in a pin of 5.4 mm and more on a
+/// 0.4 mm nozzle, a 1 mm wire's or an R-clip's (1.3 mm) in one of 4.5 and more. A thinner pin,
+/// whose hole would leave walls a line thick or less (0.05 mm beside filament's in a 3 mm pin),
+/// takes a printed C-clip in a groove round its end ([`Clip`]) where the groove's core leaves two
+/// printed lines on the bed; one thinner still has none, and the reply warns that only its fit
+/// holds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PinRetainer {
+    Filament(f64),
+    Wire(f64),
+    Clip(Clip),
+    Bare,
+}
+
+/// How deep the groove round a thin printed pin's end is cut for its clip.
+pub const CLIP_GROOVE: f64 = 0.3;
+/// How thick a pin's clip prints, flat on the bed: five layers of 0.2 mm.
+pub const CLIP_THICK: f64 = 1.0;
+/// How far a clip's ring stands out past the pin, to bear on the ear's face round its hole: little
+/// more than leaves the ring two printed lines wide round the core as drawn (0.9 mm at 0.42), so
+/// that it bends open as readily as it can.
+pub const CLIP_RIM: f64 = 0.7;
+/// The most a clip's mouth is narrower than the groove's core: it opens that much over the core,
+/// once, as it goes on, and that much holds it there. Less where that would strain the ring past
+/// what its material takes once ([`clip_grip`]), down to [`CLIP_GRIP_LEAST`].
+pub const CLIP_GRIP: f64 = 0.4;
+pub const CLIP_GRIP_LEAST: f64 = 0.1;
+
+/// The strain a printed part flexed once, at assembly, may take along its layers in `material`:
+/// the design strain for a snap fit flexed again and again over 0.6, as Bayer's guide has a
+/// one-time strain (OmiPower's `layers::snap_strain` and `snap_once`, from the same research):
+/// PLA 1.0 %, PETG 1.6, ABS and ASA 1.5, nylon 3, fibre-filled nylon 1.5, TPU 10, so once 1.67 %,
+/// 2.67, 2.5, 5, 2.5 and 16.7. // proposal: the research's table, not a test of these prints
+pub fn strain_once(material: &str) -> f64 {
+    use crate::hardware::Material;
+    let again = if grain::across(material).is_none() {
+        0.1
+    } else {
+        match Material::from_name(material) {
+            Some(Material::Petg) => 0.016,
+            Some(Material::Asa | Material::Abs) => 0.015,
+            Some(Material::Pa) => 0.03,
+            Some(Material::PaFilled) => 0.015,
+            _ => 0.01,
+        }
+    };
+    again / 0.6
+}
+
+/// The strain at the back of a C-clip's ring, `core` its inside radius as printed and `outer` its
+/// outside, its mouth `grip` narrower than `2 core` at the inside and its ends along the radii,
+/// opened by `grip` over the core: each half of the ring a curved beam from the mouth round to the
+/// back, pushed out at its inside tip, along the mouth, by the core. The opening by Castigliano
+/// over the half (`δ = 2 F R ∫ (a − R cos θ)² dθ / E I`, R the ring's middle radius, a how far
+/// along the ring's axis the tip is from its centre), the moment at the back `F (a + R)`, and the
+/// strain at the back's inside a curved beam's (`M (rn − ri) / (E A e ri)`).
+pub fn clip_strain(core: f64, outer: f64, grip: f64) -> f64 {
+    ring_strain(core, outer, ((core - grip / 2.0) / core).clamp(-1.0, 1.0).asin(), grip)
+}
+
+/// [`clip_strain`] for a ring open `th0` either side of its axis (radians), its tips at its inside.
+pub fn ring_strain(core: f64, outer: f64, th0: f64, grip: f64) -> f64 {
+    let t = outer - core;
+    let big_r = (core + outer) / 2.0;
+    let a = core * th0.cos();
+    let n = 400;
+    let span = PI - th0;
+    let j: f64 = (0..n)
+        .map(|i| {
+            let th = th0 + span * (f64::from(i) + 0.5) / f64::from(n);
+            (a - big_r * th.cos()).powi(2) * span / f64::from(n)
+        })
+        .sum();
+    // The force per E I that opens it by `grip`, its moment at the back, and the curved beam's
+    // inside strain (I / A = t² / 12).
+    let f = grip / (2.0 * big_r * j);
+    let m = f * (a + big_r);
+    let rn = t / (outer / core).ln();
+    let e = big_r - rn;
+    m * (t * t / 12.0) * (rn - core) / (e * core)
+}
+
+/// The grip a clip round a core `core` in radius, its ring out to `outer`, takes in `material`:
+/// [`CLIP_GRIP`], or less by 0.05 mm at a time as far as opens it within what the material takes
+/// once ([`strain_once`]), [`CLIP_GRIP_LEAST`] at the least; and the strain it opens to.
+pub fn clip_grip(core: f64, outer: f64, material: &str) -> (f64, f64) {
+    let limit = strain_once(material);
+    let steps = ((CLIP_GRIP - CLIP_GRIP_LEAST) / 0.05).round() as i32;
+    (0..=steps)
+        .map(|i| round(CLIP_GRIP - 0.05 * f64::from(i)))
+        .map(|g| (g, clip_strain(core, outer, g)))
+        .find(|&(_, e)| e <= limit)
+        .unwrap_or_else(|| (CLIP_GRIP_LEAST, clip_strain(core, outer, CLIP_GRIP_LEAST)))
+}
+
+/// A printed pin's C-clip and its groove: the groove [`CLIP_GROOVE`] deep round the pin's end,
+/// from what it goes through outwards, as wide as the clip and the print gap; its core round
+/// above the flat the pin lies on, coming down to the bed at 45° (so that nothing of it overhangs
+/// further), its width on the bed `core_bed`. The clip a flat ring [`CLIP_THICK`] thick round the
+/// core, [`CLIP_RIM`] past the pin, its mouth `grip` narrower than the core ([`clip_grip`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clip {
+    /// The pin's radius and the groove's core's.
+    pub r: f64,
+    pub core: f64,
+    /// The groove's width along the pin, and its core's width on the bed.
+    pub width: f64,
+    pub core_bed: f64,
+    /// The clip's inside radius as drawn (the core's, with the hole compensation), its outside,
+    /// and its mouth's width: the core's less `grip`.
+    pub inner: f64,
+    pub outer: f64,
+    pub mouth: f64,
+    /// How much narrower than the core the mouth is, the strain at the ring's back opened that
+    /// much over the core, and the most its material takes once ([`clip_grip`]).
+    pub grip: f64,
+    pub strain: f64,
+    pub limit: f64,
+}
+
+impl Clip {
+    pub fn of(d: f64, ctx: &Ctx) -> Option<Clip> {
+        let r = d / 2.0;
+        let core = r - CLIP_GROOVE;
+        // The core's round side meets the 45° down to the bed where its tangent is at 45°.
+        let core_bed = 2.0 * (std::f64::consts::SQRT_2 * core - PIN_FLAT * r);
+        let inner = ctx.hole(2.0 * core) / 2.0;
+        let outer = r + CLIP_RIM;
+        let material = &ctx.printer.material;
+        let (grip, strain) = clip_grip(core, outer, material);
+        let clip = Clip { r, core, width: CLIP_THICK + ctx.printer.gap, core_bed, inner, outer, mouth: round(2.0 * core - grip), grip, strain, limit: strain_once(material) };
+        (core > 0.0 && core_bed >= 2.0 * ctx.printer.line - 1e-9 && clip.outer - clip.inner >= 2.0 * ctx.printer.line - 1e-9).then_some(clip)
+    }
+
+    /// The groove's section across the pin, drawn as [`crate::parts::pin_section`] is: the pin's
+    /// section less the core's.
+    pub fn groove(&self) -> Vec<crate::outline::Piece> {
+        use crate::outline::Piece;
+        let (r, c, h) = (self.r, self.core, PIN_FLAT * self.r);
+        let shank = (r * r - h * h).max(0.0).sqrt();
+        let t = c / std::f64::consts::SQRT_2;
+        let (bed, up) = (t - (h - t), h - t);
+        let p = |x: f64, y: f64| [round(x), round(y)];
+        vec![
+            Piece::Line(vec![p(-shank, 0.0), p(-bed, 0.0), p(-t, up)]),
+            Piece::Arc { c: p(0.0, h), a: p(t, up), b: p(-t, up) },
+            Piece::Line(vec![p(t, up), p(bed, 0.0), p(shank, 0.0)]),
+            Piece::Arc { c: p(0.0, h), a: p(shank, 0.0), b: p(-shank, 0.0) },
+        ]
+    }
+
+    /// The clip's outline on the bed, about its centre: the ring, its mouth open along +Y, `mouth`
+    /// wide at the inside and its ends along the radii from there, square to the ring: a mouth with
+    /// parallel ends would meet the outside at a sharp corner, a wall thinner than two lines at
+    /// its tip.
+    pub fn outline(&self) -> Vec<crate::outline::Piece> {
+        use crate::outline::Piece;
+        let half = self.mouth / 2.0;
+        let yi = (self.inner * self.inner - half * half).sqrt();
+        let k = self.outer / self.inner;
+        let p = |x: f64, y: f64| [round(x), round(y)];
+        vec![
+            Piece::Line(vec![p(half, yi), p(half * k, yi * k)]),
+            Piece::Arc { c: [0.0, 0.0], a: p(-half * k, yi * k), b: p(half * k, yi * k) },
+            Piece::Line(vec![p(-half * k, yi * k), p(-half, yi)]),
+            Piece::Arc { c: [0.0, 0.0], a: p(-half, yi), b: p(half, yi) },
+        ]
+    }
+}
+
+impl Clip {
+    /// Its ring's load for its grain line: opened over the pin's groove, with the strain and what
+    /// its material takes; short of it where even the least grip strains it further.
+    pub fn load(&self, material: &str) -> grain::Load {
+        let pct = |e: f64| (e * 1000.0).round() / 10.0;
+        let what = format!("the ring, opened {} mm over the pin's groove: {} % at its back, of the {} % {material} takes once", mm(self.grip), pct(self.strain), pct(self.limit));
+        let load = grain::snap(what, grain::X);
+        if self.strain > self.limit + 1e-9 {
+            load.short(format!("a {} mm grip, the least it is given, strains it {} times what it takes", mm(self.grip), (self.strain / self.limit * 100.0).round() / 100.0))
+        } else {
+            load
+        }
+    }
+}
+
+impl PinRetainer {
+    pub fn of(d: f64, ctx: &Ctx) -> PinRetainer {
+        let r = d / 2.0;
+        let side = (r * r - (PIN_FLAT * r).powi(2)).max(0.0).sqrt();
+        let fits = |hole: f64| side - hole / 2.0 >= 2.0 * ctx.printer.line - 1e-9;
+        let (filament, wire) = (ctx.hole(1.75 + 0.2), ctx.hole(1.3));
+        if fits(filament) {
+            PinRetainer::Filament(filament)
+        } else if fits(wire) {
+            PinRetainer::Wire(wire)
+        } else if let Some(clip) = Clip::of(d, ctx) {
+            PinRetainer::Clip(clip)
+        } else {
+            PinRetainer::Bare
+        }
+    }
+
+    /// Its clip, if it is one.
+    pub fn clip(self) -> Option<Clip> {
+        match self {
+            PinRetainer::Clip(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The hole as drawn, if any.
+    pub fn hole(self) -> Option<f64> {
+        match self {
+            PinRetainer::Filament(h) | PinRetainer::Wire(h) => Some(h),
+            PinRetainer::Clip(_) | PinRetainer::Bare => None,
+        }
+    }
+
+    /// How far the pin's end stands past what it goes through: [`PIN_STUB`] for a hole or a clip's
+    /// groove, none without one.
+    pub fn stub(self) -> f64 {
+        if self == PinRetainer::Bare {
+            0.0
+        } else {
+            PIN_STUB
+        }
+    }
+
+    /// The reply's warning for a pin `d` across with no retainer.
+    pub fn warning(self, d: f64, what: &str, ctx: &Ctx) -> Option<String> {
+        if self != PinRetainer::Bare {
+            return None;
+        }
+        let least = |hole: f64| ((hole / 2.0 + 2.0 * ctx.printer.line) / (1.0 - PIN_FLAT * PIN_FLAT).sqrt() * 20.0).ceil() / 10.0;
+        // A clip's groove's core is 2 r (√2 − 0.7) − 0.6 √2 wide on the bed: two lines from this d = 2 r on.
+        let clip = ((ctx.printer.line + CLIP_GROOVE * std::f64::consts::SQRT_2) / (std::f64::consts::SQRT_2 - PIN_FLAT) * 20.0).ceil() / 10.0;
+        Some(format!(
+            "{what} is a printed pin {} mm across, too thin for a clip's groove whose core is two printed lines wide on the bed (from {} mm) or a hole across its end that leaves two printed lines either side (a 1 mm wire's needs {} mm, filament's {}): nothing but its fit holds it in. The steel pin, held by E-clips, stays in and comes out again",
+            mm(d),
+            mm(clip),
+            mm(least(ctx.hole(1.3))),
+            mm(least(ctx.hole(1.95)))
+        ))
+    }
+}
+
 /// Builds a printed hinge pin lying on its flat along +X from its head's inner face at x = 0,
-/// `length` long, with a hole across its far end for a piece of filament. Returns its index.
+/// `length` long with its end past what it goes through ([`PinRetainer::stub`]), and its retainer's
+/// hole across that end, upright, where it has one ([`PinRetainer`]). Returns its index.
 pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> Result<usize, Failure> {
     let (index, name) = run.part(stem)?;
     let hand = Hand::DRAWN;
@@ -663,11 +922,41 @@ pub fn build_pin(run: &mut Run, ctx: &Ctx, d: f64, length: f64, stem: &str) -> R
     extrude(run, &name, "shank", hand, plane(0.0), &pin_section(r), 0.0, length, Op::New, json!({}))?;
     // The head, a millimetre larger than the shank all round, its flat level with the shank's.
     extrude(run, &name, "head", hand, plane(-1.6), &cut_circle(r + 1.0, PIN_FLAT * r), 0.0, 1.6, Op::Join, json!({}))?;
-    let hole = ctx.hole(1.75 + 0.2);
-    extrude(run, &name, "filament hole", hand, Plane::Across(-0.5), &[circle([round(length - 1.5), 0.0], hole / 2.0)], 0.0, 2.0 * r + 1.0, Op::Cut, json!({}))?;
+    if let Some(hole) = PinRetainer::of(d, ctx).hole() {
+        let what = if hole > ctx.hole(1.5) { "filament hole" } else { "wire hole" };
+        extrude(run, &name, what, hand, Plane::Across(-0.5), &[circle([round(length - PIN_STUB / 2.0), 0.0], hole / 2.0)], 0.0, 2.0 * r + 1.0, Op::Cut, json!({}))?;
+    }
+    // A thin pin's clip's groove, from what it goes through outwards.
+    if let Some(clip) = PinRetainer::of(d, ctx).clip() {
+        extrude(run, &name, "clip groove", hand, plane(length - PIN_STUB), &clip.groove(), 0.0, round(clip.width), Op::Cut, json!({}))?;
+    }
     run.print_face([round(length / 2.0), 0.0, 0.0])?;
     run.layers(ctx.grain("lying on its flat").load(grain::shear("the pin", grain::X)).load(grain::bend("the pin", grain::X)));
     Ok(index)
+}
+
+/// A printed pin's C-clip's part name.
+pub fn clip_stem(d: f64) -> String {
+    format!("Pin clip {}", mm(d))
+}
+
+/// Builds a printed pin's C-clip ([`Clip`]) flat on the bed, its ring about the origin, its mouth
+/// open along +Y. Returns its index.
+pub fn build_clip(run: &mut Run, ctx: &Ctx, clip: &Clip, stem: &str) -> Result<usize, Failure> {
+    let (index, name) = run.part(stem)?;
+    extrude(run, &name, "ring", Hand::DRAWN, Plane::Across(0.0), &clip.outline(), 0.0, CLIP_THICK, Op::New, json!({}))?;
+    run.print_face([0.0, round(-(clip.inner + clip.outer) / 2.0), 0.0])?;
+    // Flat on the bed, its ring opened over the pin's core once as it goes on: bent in its plane,
+    // along its layers, as far as its material takes once.
+    run.layers(ctx.grain("flat on the bed").load(clip.load(&ctx.printer.material)));
+    Ok(index)
+}
+
+/// Where a pin's clip sits on it, in the pin's own frame as [`build_pin`] draws it `length` long:
+/// its ring square to the pin in the middle of the groove, half the print gap off what the pin goes
+/// through, its mouth up.
+pub fn clip_on_pin(clip: &Clip, length: f64) -> Place {
+    Place { x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0], z: [1.0, 0.0, 0.0], at: [round(length - PIN_STUB + (clip.width - CLIP_THICK) / 2.0), 0.0, round(PIN_FLAT * clip.r)] }
 }
 
 /// A trailing arm's axle: its hex, its hole as drawn, and its bearing and the bearing's seat.
@@ -1459,7 +1748,7 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     let arm_stem = stem(&plan);
     let mount_stem = format!("Arm mount {}", mm(plan.spacing));
     let span = pin_span(&plan);
-    let pin_stem = format!("Hinge pin {} x {}", mm(plan.pivot.diameter), mm(span + 3.0));
+    let pin_stem = format!("Hinge pin {} x {}", mm(plan.pivot.diameter), mm(span + PinRetainer::of(plan.pivot.diameter, ctx).stub()));
     let printed_pin = plan.pivot.pin == Pin::Printed;
     let mut stems = vec![arm_stem.clone()];
     if plan.mount.is_some() {
@@ -1467,6 +1756,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
     }
     if printed_pin {
         stems.push(pin_stem.clone());
+    }
+    let clip = PinRetainer::of(plan.pivot.diameter, ctx).clip().filter(|_| printed_pin);
+    if clip.is_some() {
+        stems.push(clip_stem(plan.pivot.diameter));
     }
     let mut run = ctx.start(host, &stems)?;
     let (arm, name) = run.part(&arm_stem)?;
@@ -1511,9 +1804,10 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         }
     }
     let mut pin_index = None;
+    let mut clip_index = None;
     if printed_pin {
         let r = plan.pivot.diameter / 2.0;
-        let index = build_pin(&mut run, ctx, plan.pivot.diameter, span + 3.0, &pin_stem)?;
+        let index = build_pin(&mut run, ctx, plan.pivot.diameter, span + PinRetainer::of(plan.pivot.diameter, ctx).stub(), &pin_stem)?;
         // Along the pin's axis, its head against the rear ear's outer face, its flat down.
         let start = Place::shift([round(-span / 2.0), 0.0, round(-PIN_FLAT * r)]);
         let place = match plan.kind {
@@ -1522,11 +1816,21 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
         };
         run.place(index, place);
         pin_index = Some(index);
+        if let Some(c) = &clip {
+            let at = build_clip(&mut run, ctx, c, &clip_stem(plan.pivot.diameter))?;
+            run.place(at, clip_on_pin(c, span + PIN_STUB).then(&place));
+            clip_index = Some(at);
+        }
     }
-    plan.pivot.hardware(span, 1, &mut hardware);
+    plan.pivot.hardware(span, 1, ctx, &mut hardware);
+    if printed_pin {
+        if let Some(w) = PinRetainer::of(plan.pivot.diameter, ctx).warning(plan.pivot.diameter, "the hinge pin", ctx) {
+            note(&mut out, "warnings", &[w]);
+        }
+    }
     if let Some((pv, gap)) = plan.clevis {
         let mut extra = Vec::new();
-        pv.hardware(gap + 8.0, 1, &mut extra);
+        pv.hardware(gap + 8.0, 1, ctx, &mut extra);
         hardware.extend(extra.into_iter().map(|h| format!("{h} (the outer clevis)")));
     }
     if let Some((_, ball)) = &plan.cup {
@@ -1547,11 +1851,17 @@ pub fn build(host: &mut dyn Host, p: &Params, ctx: &Ctx) -> Result<Value, Failur
                 if let Some(pin) = pin_index {
                     run.fixed_on(pin, m);
                 }
+                if let Some(c) = clip_index {
+                    run.fixed_on(c, m);
+                }
             }
             None => {
                 run.turns_about(arm, None, pivot_point, pivot_axis, travel);
                 if let Some(pin) = pin_index {
                     run.fixed_on(pin, arm);
+                }
+                if let Some(c) = clip_index {
+                    run.fixed_on(c, arm);
                 }
             }
         }

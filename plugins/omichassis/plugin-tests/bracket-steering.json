@@ -16,7 +16,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 1258.925
-      }
+      },
+      "bodies": [
+        {
+          "name": "Steering post 8",
+          "volume_mm3": 1258.925,
+          "bbox": {
+            "min": [
+              -15.5,
+              -5.5,
+              0.0
+            ],
+            "max": [
+              15.5,
+              5.5,
+              11.0
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

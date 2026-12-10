@@ -7,6 +7,7 @@
     "span": 1
   },
   "expect": {
-    "error": "invalid_input"
+    "error": "invalid_input",
+    "message": "is 1: a snap pin 9.4 mm long has no room for its two slotted ends, 5.43 mm each, and 0.84 mm of solid pin between them: through 2 beams or more, or a friction pin"
   }
 }

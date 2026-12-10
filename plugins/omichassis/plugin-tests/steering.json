@@ -21,7 +21,7 @@
     "model": {
       "body_count": 21,
       "total": {
-        "volume_mm3": 51642.1
+        "volume_mm3": 51688.16
       },
       "bodies": [
         {
@@ -42,7 +42,7 @@
         },
         {
           "name": "Servo saver 25T",
-          "volume_mm3": 1675.652,
+          "volume_mm3": 1723.069,
           "bbox": {
             "min": [
               -17.9252,
@@ -202,7 +202,7 @@
         },
         {
           "name": "Knuckle left",
-          "volume_mm3": 4126.124,
+          "volume_mm3": 4125.443,
           "bbox": {
             "min": [
               -17.9252,
@@ -282,7 +282,7 @@
         },
         {
           "name": "Knuckle right",
-          "volume_mm3": 4126.124,
+          "volume_mm3": 4125.443,
           "bbox": {
             "min": [
               -17.9252,

@@ -28,12 +28,12 @@
     "model": {
       "body_count": 5,
       "total": {
-        "volume_mm3": 5154.497
+        "volume_mm3": 5153.816
       },
       "bodies": [
         {
           "name": "Knuckle left",
-          "volume_mm3": 4342.787,
+          "volume_mm3": 4342.106,
           "bbox": {
             "min": [
               -16.4137,

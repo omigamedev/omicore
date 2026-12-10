@@ -1,0 +1,131 @@
+{
+  "entry": "knuckle",
+  "description": "A kingpin knuckle in PLA at 1/8 steering 40 degrees on 30 of caster and 8 of KPI, its arm at 25 degrees: the heaviest found, its arm lengthened to clear the C-hub within the run's fuel",
+  "params": {
+    "pivot": "kingpin",
+    "lock": 40,
+    "caster": 30,
+    "kpi": 8,
+    "beta": 25
+  },
+  "design": "scale-8-pla.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "print_faces": [
+          "Knuckle left",
+          "C-hub left",
+          "Kingpin 4 x 40.8",
+          "Pin clip 4",
+          "Stub axle 8 x 31.22",
+          "Ball stud 7.5"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 6,
+      "total": {
+        "volume_mm3": 20744.56
+      },
+      "bodies": [
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 12660.5,
+          "bbox": {
+            "min": [
+              -33.455,
+              -19.8399,
+              33.2633
+            ],
+            "max": [
+              15.3005,
+              6.9912,
+              70.9827
+            ]
+          }
+        },
+        {
+          "name": "C-hub left",
+          "volume_mm3": 5911.937,
+          "bbox": {
+            "min": [
+              -13.9071,
+              -35.7186,
+              23.4796
+            ],
+            "max": [
+              16.7202,
+              7.674,
+              81.5751
+            ]
+          }
+        },
+        {
+          "name": "Kingpin 4 x 40.8",
+          "volume_mm3": 496.5355,
+          "bbox": {
+            "min": [
+              -12.7793,
+              -4.0465,
+              33.1513
+            ],
+            "max": [
+              12.606,
+              4.6313,
+              72.156
+            ]
+          }
+        },
+        {
+          "name": "Pin clip 4",
+          "volume_mm3": 8.521772,
+          "bbox": {
+            "min": [
+              7.1113,
+              -0.3786,
+              34.3841
+            ],
+            "max": [
+              12.2955,
+              3.9424,
+              38.0023
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 8 x 31.22",
+          "volume_mm3": 1384.183,
+          "bbox": {
+            "min": [
+              -4.0,
+              -17.7744,
+              49.0
+            ],
+            "max": [
+              2.8,
+              13.4457,
+              57.0
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 7.5",
+          "volume_mm3": 282.8798,
+          "bbox": {
+            "min": [
+              -33.705,
+              -18.9677,
+              56.4253
+            ],
+            "max": [
+              -25.205,
+              -10.1388,
+              67.2991
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

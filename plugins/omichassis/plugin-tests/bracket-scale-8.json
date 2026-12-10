@@ -15,7 +15,25 @@
       "body_count": 1,
       "total": {
         "volume_mm3": 9336.46
-      }
+      },
+      "bodies": [
+        {
+          "name": "Angle bracket 3-3 x 12.5",
+          "volume_mm3": 9336.46,
+          "bbox": {
+            "min": [
+              -10.25,
+              -37.5,
+              0.0
+            ],
+            "max": [
+              10.25,
+              4.0,
+              41.5
+            ]
+          }
+        }
+      ]
     },
     "tolerance": 0.001
   }

@@ -1,0 +1,118 @@
+{
+  "entry": "knuckle",
+  "description": "As recorded on main, the knuckle, steered 15 degrees, given 6 degrees of caster: rebuilt, joined on its leaning axis again, steered as far",
+  "params": {
+    "caster": 6,
+    "op": "1"
+  },
+  "design": "main-knuckle-edit-steered.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "edited": "rebuilt",
+        "record": "1",
+        "joints": [
+          "Knuckle left axis",
+          "Stub axle 5 x 20.2 mount",
+          "Ball stud 6 mount",
+          "Ball stud 6 mount 4",
+          "Ball stud 6 mount 5"
+        ],
+        "print_faces": [
+          "Knuckle left",
+          "Stub axle 5 x 20.2",
+          "Ball stud 6"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 5,
+      "total": {
+        "volume_mm3": 5153.816
+      },
+      "bodies": [
+        {
+          "name": "Knuckle left",
+          "volume_mm3": 4342.106,
+          "bbox": {
+            "min": [
+              -16.4137,
+              -14.6241,
+              29.8771
+            ],
+            "max": [
+              9.5765,
+              4.5093,
+              55.309
+            ]
+          }
+        },
+        {
+          "name": "Stub axle 5 x 20.2",
+          "volume_mm3": 321.8149,
+          "bbox": {
+            "min": [
+              -4.9539,
+              -10.634,
+              39.7341
+            ],
+            "max": [
+              4.3587,
+              10.0235,
+              45.2788
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -5.1516,
+              -3.7506,
+              54.084
+            ],
+            "max": [
+              2.4339,
+              3.7506,
+              62.9957
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:2)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -2.4339,
+              -3.7506,
+              22.0043
+            ],
+            "max": [
+              5.1516,
+              3.7506,
+              30.916
+            ]
+          }
+        },
+        {
+          "name": "Ball stud 6 (Ball stud 6:3)",
+          "volume_mm3": 163.2983,
+          "bbox": {
+            "min": [
+              -15.2751,
+              -13.2527,
+              46.6267
+            ],
+            "max": [
+              -7.7698,
+              -5.7219,
+              55.3082
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}
